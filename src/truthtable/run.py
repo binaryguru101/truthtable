@@ -118,15 +118,23 @@ def main():
     api_key = os.environ[a.api_key_env] if a.api_key_env else None
 
     done = set()
+    right = graded = manual = 0
     if os.path.exists(a.out):
         with open(a.out, encoding="utf-8") as f:
-            done = {(r["id"], r.get("phrasing", 0), r["model"], r["context"], r["run"]) for r in map(json.loads, f)}
+            for row in map(json.loads, f):
+                if row["model"] != a.model or row["context"] != ctx_name:
+                    continue
+                key = (row["id"], row.get("phrasing", 0), row["run"])
+                done.add(key)
+                right += row["pass"] is True
+                graded += row["pass"] is not None
+                manual += row["pass"] is None
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
 
     with open(a.out, "a", encoding="utf-8") as f:
         for run in range(1, a.runs + 1):
             for q, (ph, question) in ((q, x) for q in qs for x in enumerate(q["question"])):
-                if (q["id"], ph, a.model, ctx_name, run) in done:
+                if (q["id"], ph, run) in done:
                     continue
                 t = time.monotonic()
                 res = run_cmd(a.cmd, question, context, a.db) if a.cmd else \
@@ -140,8 +148,12 @@ def main():
                                     "messages": res["messages"], "agent_meta": res.get("agent_meta")},
                                    default=str) + "\n")
                 f.flush()
+                right += passed is True
+                graded += passed is not None
+                manual += passed is None
                 mark = {True: "PASS", False: "FAIL", None: "JUDGE"}[passed]
                 print(f"{mark:5} {q['id']:32}#{ph} {seconds:6.1f}s {res['steps']:2} steps  {reason}", flush=True)
+    print(f"{right}/{graded} right, {manual} to grade by hand")
 
 
 if __name__ == "__main__":
